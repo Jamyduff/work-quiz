@@ -176,12 +176,53 @@
       note: [["revealnote", "note"], null]
     });
     var defSeconds = { mc: 20, pin: WQ.PIN_SECONDS, year: WQ.YEAR_SECONDS, order: WQ.ORDER_SECONDS, resize: WQ.RESIZE_SECONDS };
+    // A pin question row (also used for a Practice row).
+    function pinFromRow(r, rowNo, text, seconds, note) {
+      var picture = cell(r, qc.picture);
+      if (!picture) { errors.push("Questions row " + rowNo + ": a pin question needs a picture file name in the Picture column."); return null; }
+      var tx = num01(cell(r, qc.tx)), ty = num01(cell(r, qc.ty));
+      if (tx === null || ty === null || tx < 0 || tx > 100 || ty < 0 || ty > 100) {
+        errors.push("Questions row " + rowNo + ": a pin question needs Target X % and Target Y % (numbers from 0 to 100, measured from the top-left corner).");
+        return null;
+      }
+      var lvText = cell(r, qc.level).toLowerCase(), level = "medium";
+      if (/^e/.test(lvText)) level = "easy"; else if (/^h/.test(lvText)) level = "hard";
+      else if (lvText && !/^m/.test(lvText)) warnings.push("Questions row " + rowNo + ": difficulty should be Easy, Medium or Hard, so Medium will be used.");
+      // Marker: Pin, Tail, Carrot or Earth, or the file name of a small picture of the thing to put back.
+      var mkText = cell(r, qc.marker), marker = WQ.markerName(mkText) || "pin", item = null;
+      if (mkText && !WQ.markerName(mkText)) { marker = "item"; item = mkText; }
+      if ([qc.a, qc.b, qc.c, qc.d, qc.answer].some(function (k) { return cell(r, k); })) warnings.push("Questions row " + rowNo + ": the options and correct answer are ignored in pin rounds.");
+      var pq = { kind: "pin", text: text, picture: picture, target: { x: tx, y: ty }, level: level, marker: marker, seconds: seconds, note: note };
+      if (item) pq.item = item;
+      var full = cell(r, qc.full);
+      if (full) {
+        var sfText = cell(r, qc.showFor), showFor = sfText ? parseInt(sfText, 10) : WQ.SHOW_FOR;
+        if (!(showFor >= 2 && showFor <= 15)) {
+          warnings.push("Questions row " + rowNo + ": Show for should be 2 to 15 seconds, so " + WQ.SHOW_FOR + " will be used.");
+          showFor = WQ.SHOW_FOR;
+        }
+        pq.full = full; pq.showFor = showFor;
+      }
+      return pq;
+    }
+    var practice = null;
     qRows.slice(1).forEach(function (r, i) {
       var rowNo = i + 2;
       var text = cell(r, qc.question);
       if (!text) return;
-      var num = parseInt(cell(r, qc.round), 10);
-      if (!(num >= 1 && num <= 10)) { errors.push("Questions row " + rowNo + ": the round must be a number from 1 to 10."); return; }
+      var roundText = cell(r, qc.round);
+      // "Practice" in the Round column: the quiz's own unscored practice, which opens the first Pin the tail round
+      // instead of the donkey.
+      if (/^practi[cs]e$/i.test(roundText)) {
+        if (practice) { warnings.push("Questions row " + rowNo + ": there's already a practice question, so this one will be ignored."); return; }
+        var psText = cell(r, qc.seconds), psecs = psText ? parseInt(psText, 10) : defSeconds.pin;
+        if (!(psecs >= 5 && psecs <= 120)) { warnings.push("Questions row " + rowNo + ": seconds should be between 5 and 120, so " + defSeconds.pin + " will be used."); psecs = defSeconds.pin; }
+        var pp = pinFromRow(r, rowNo, text, psecs, cell(r, qc.note));
+        if (pp) { pp.practice = true; practice = pp; }
+        return;
+      }
+      var num = parseInt(roundText, 10);
+      if (!(num >= 1 && num <= 10)) { errors.push("Questions row " + rowNo + ": the round must be a number from 1 to 10 (or Practice)."); return; }
       if (!rounds[num]) rounds[num] = { num: num, topic: "", type: "mc", mode: "first", questions: [] };
       var type = rounds[num].type, isPin = type === "pin";
       var picture = cell(r, qc.picture);
@@ -227,29 +268,8 @@
         return;
       }
       if (isPin) {
-        if (!picture) { errors.push("Questions row " + rowNo + ": a pin question needs a picture file name in the Picture column."); return; }
-        var tx = num01(cell(r, qc.tx)), ty = num01(cell(r, qc.ty));
-        if (tx === null || ty === null || tx < 0 || tx > 100 || ty < 0 || ty > 100) {
-          errors.push("Questions row " + rowNo + ": a pin question needs Target X % and Target Y % (numbers from 0 to 100, measured from the top-left corner).");
-          return;
-        }
-        var lvText = cell(r, qc.level).toLowerCase(), level = "medium";
-        if (/^e/.test(lvText)) level = "easy"; else if (/^h/.test(lvText)) level = "hard";
-        else if (lvText && !/^m/.test(lvText)) warnings.push("Questions row " + rowNo + ": difficulty should be Easy, Medium or Hard, so Medium will be used.");
-        var mkText = cell(r, qc.marker), marker = WQ.markerName(mkText) || "pin";
-        if (mkText && !WQ.markerName(mkText)) warnings.push("Questions row " + rowNo + ": the marker should be Pin, Tail, Carrot or Earth, so Pin will be used.");
-        if ([qc.a, qc.b, qc.c, qc.d, qc.answer].some(function (k) { return cell(r, k); })) warnings.push("Questions row " + rowNo + ": the options and correct answer are ignored in pin rounds.");
-        var pq = { kind: "pin", text: text, picture: picture, target: { x: tx, y: ty }, level: level, marker: marker, seconds: seconds, note: note };
-        var full = cell(r, qc.full);
-        if (full) {
-          var sfText = cell(r, qc.showFor), showFor = sfText ? parseInt(sfText, 10) : WQ.SHOW_FOR;
-          if (!(showFor >= 2 && showFor <= 15)) {
-            warnings.push("Questions row " + rowNo + ": Show for should be 2 to 15 seconds, so " + WQ.SHOW_FOR + " will be used.");
-            showFor = WQ.SHOW_FOR;
-          }
-          pq.full = full; pq.showFor = showFor;
-        }
-        rounds[num].questions.push(pq);
+        var pq = pinFromRow(r, rowNo, text, seconds, note);
+        if (pq) rounds[num].questions.push(pq);
         return;
       }
       var raw = [cell(r, qc.a), cell(r, qc.b), cell(r, qc.c), cell(r, qc.d)];
@@ -280,9 +300,15 @@
       rd.num = i + 1;
     });
     if (renumbered) warnings.push("Some round numbers were skipped, so the rounds have been numbered 1 to " + list.length + " in order.");
+    if (practice && !list.some(function (rd) { return rd.type === "pin"; })) {
+      warnings.push("The practice question opens the first Pin the tail round, and this quiz has none, so the practice will be skipped.");
+      practice = null;
+    }
     if (!list.length) errors.push("No questions found on the Questions sheet.");
     else if (!WQ.dpsAllowed(list.length)) warnings.push("There are " + list.length + " rounds with questions. The doubles, poison and steals game needs 9 or 10 rounds.");
-    return { quiz: { title: title, teams: teams, rounds: list }, errors: errors, warnings: warnings };
+    var quizOut = { title: title, teams: teams, rounds: list };
+    if (practice) quizOut.practices = { pin: practice };
+    return { quiz: quizOut, errors: errors, warnings: warnings };
   }
 
   // ======================================================================
@@ -293,18 +319,28 @@
   var lastSentPic = null;
   // Resize pictures are kept see-through and trimmed to the drawing's edges, so they're stored under "outline:" + name.
   var OUTLINE = "outline:";
+  // Item pictures (the small picture of the thing players put back) stay see-through and untrimmed, under "item:" + name.
+  var ITEM = "item:";
   function picKey(name) { return String(name || "").trim().toLowerCase(); }
-  function bareKey(k) { return k.indexOf(OUTLINE) === 0 ? k.slice(OUTLINE.length) : k; }
+  function bareKey(k) { return k.indexOf(OUTLINE) === 0 ? k.slice(OUTLINE.length) : k.indexOf(ITEM) === 0 ? k.slice(ITEM.length) : k; }
+  function itemPic(name) { return picData[ITEM + picKey(name)] || null; }
   function localPic(name, outline) { return picData[(outline ? OUTLINE : "") + picKey(name)] || null; }
   function picDims(name, outline) { var d = localPic(name, outline) || WQ.builtinPic(name); return d ? { w: d.w, h: d.h } : { w: 4, h: 3 }; }
+  // Every question, including the quiz's own practice questions.
+  function allQuestions(qz) {
+    qz = qz || quiz;
+    var out = [];
+    if (qz && qz.practices) Object.keys(qz.practices).forEach(function (t) { out.push(qz.practices[t]); });
+    (qz ? qz.rounds : []).forEach(function (rd) { out = out.concat(rd.questions); });
+    return out;
+  }
   function neededPics(qz) {
     var out = [];
     var add = function (k) { if (out.indexOf(k) < 0) out.push(k); };
-    ((qz || quiz) ? (qz || quiz).rounds : []).forEach(function (rd) {
-      rd.questions.forEach(function (q) {
-        if (q.kind === "resize") { [q.picture, q.moving].forEach(function (nm) { if (nm) add(OUTLINE + picKey(nm)); }); return; }
-        [q.picture, q.full].forEach(function (nm) { if (nm) add(picKey(nm)); });
-      });
+    allQuestions(qz).forEach(function (q) {
+      if (q.kind === "resize") { [q.picture, q.moving].forEach(function (nm) { if (nm) add(OUTLINE + picKey(nm)); }); return; }
+      [q.picture, q.full].forEach(function (nm) { if (nm) add(picKey(nm)); });
+      if (q.item) add(ITEM + picKey(q.item));
     });
     return out;
   }
@@ -322,6 +358,36 @@
     var b = WQ.builtinPic(name);
     return b ? { src: b.src, w: b.w, h: b.h } : { id: id, w: 4, h: 3 };
   }
+  // An item marker's size: its width as a % of the picture's width, from the two files' own sizes, so it's drawn
+  // exactly as big as the thing was in the picture.
+  function itemSize(q) {
+    var it = itemPic(q.item) || WQ.builtinPic(q.item), p = localPic(q.picture) || WQ.builtinPic(q.picture);
+    if (!it || !p) return 10;
+    return Math.round((it.ow || it.w) / (p.ow || p.w) * 10000) / 100;
+  }
+  // What phones need to draw the item marker: sent through Firebase as <qid>i, or a website file.
+  function itemSpec(q, qid) {
+    if (!q || !q.item) return null;
+    var d = itemPic(q.item), b = WQ.builtinPic(q.item);
+    if (d) return { id: qid + "i", w: d.w, h: d.h, size: itemSize(q) };
+    return b ? { src: b.src, w: b.w, h: b.h, size: itemSize(q) } : null;
+  }
+  // The marker as this screen draws it: a built-in name, or { src, size } for an item picture.
+  function markerFor(q) {
+    if (!q || q.marker !== "item") return (q && q.marker) || "pin";
+    var d = itemPic(q.item), b = WQ.builtinPic(q.item);
+    return d || b ? { src: d ? d.data : b.src, size: itemSize(q) } : "pin";
+  }
+  // What phones and the big screen are told about a pin question (never the answer).
+  function pinQuestion(q, qid) {
+    var question = { kind: "pin", text: q.text, pic: questionPic(q, qid), marker: q.marker || "pin", level: q.level || "medium" };
+    if (q.marker === "item") {
+      var it = itemSpec(q, qid);
+      if (it) question.item = it; else question.marker = "pin";
+    }
+    if (q.full) { question.full = questionPic(q, qid, "full"); question.showFor = q.showFor || WQ.SHOW_FOR; }
+    return question;
+  }
 
   function processPicture(file) {
     return new Promise(function (resolve, reject) {
@@ -338,7 +404,26 @@
         var quality = 0.82, data = c.toDataURL("image/jpeg", quality);
         while (data.length > 420000 && quality > 0.5) { quality -= 0.1; data = c.toDataURL("image/jpeg", quality); }
         URL.revokeObjectURL(url);
-        resolve({ data: data, w: cw, h: ch });
+        resolve({ data: data, w: cw, h: ch, ow: w, oh: ht });   // ow/oh: the file's own size, for sizing item markers
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Couldn't open " + file.name + " as a picture.")); };
+      img.src = url;
+    });
+  }
+  // Item pictures: kept see-through (PNG) and small, and NOT trimmed, because the middle of the picture is the
+  // point that goes on the answer spot.
+  function processItem(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth || 200, ht = img.naturalHeight || 200;
+        var sc = Math.min(1, 360 / Math.max(w, ht));
+        var cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(ht * sc));
+        var c = document.createElement("canvas");
+        c.width = cw; c.height = ch;
+        c.getContext("2d").drawImage(img, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+        resolve({ data: c.toDataURL("image/png"), w: cw, h: ch, ow: w, oh: ht });
       };
       img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Couldn't open " + file.name + " as a picture.")); };
       img.src = url;
@@ -392,7 +477,7 @@
         list.filter(function (x) { return x.name.toLowerCase().replace(/\.[^.]+$/, "") === stem; })[0];
       if (!f) return;
       found.push(k);
-      jobs.push((k === name ? processPicture(f) : processOutline(f)).then(function (d) { picData[k] = d; }));
+      jobs.push((k.indexOf(ITEM) === 0 ? processItem(f) : k === name ? processPicture(f) : processOutline(f)).then(function (d) { picData[k] = d; }));
     });
     return Promise.all(jobs.map(function (j) { return j.catch(function (e) { return e; }); })).then(function (res) {
       return { found: found, problems: res.filter(function (x) { return x instanceof Error; }).map(function (e) { return e.message; }) };
@@ -431,28 +516,40 @@
     }
   };
 
-  // Sends a question's picture (and its "show first" full picture, or its red resize picture) to phones.
-  function sendPic(r, n) {
-    var rd = roundOf(r), q = rd && rd.questions[n - 1];
+  // Sends a question's pictures to phones: the picture, its "show first" full picture, its item picture, or its
+  // red resize picture.
+  function sendQPics(q, qid) {
     if (!q || !q.picture) return Promise.resolve();
     var out = q.kind === "resize";
-    var qid = "r" + r + "q" + n, d = localPic(q.picture, out), f = q.full ? localPic(q.full) : null, m = out && q.moving ? localPic(q.moving, true) : null;
-    if ((!d && !f && !m) || picsSent[qid]) return Promise.resolve();
+    var d = localPic(q.picture, out), f = q.full ? localPic(q.full) : null, m = out && q.moving ? localPic(q.moving, true) : null;
+    var it = q.item ? itemPic(q.item) : null;
+    if ((!d && !f && !m && !it) || picsSent[qid]) return Promise.resolve();
     picsSent[qid] = true;
     lastSentPic = qid;
     var upd = {};
     if (f) upd["pics/" + qid + "f"] = { data: f.data, w: f.w, h: f.h };
     if (m) upd["pics/" + qid + "m"] = { data: m.data, w: m.w, h: m.h };
+    if (it) upd["pics/" + qid + "i"] = { data: it.data, w: it.w, h: it.h };
     if (d) upd["pics/" + qid] = { data: d.data, w: d.w, h: d.h };
     return L.update(WQ.ref(""), upd).catch(function (e) { delete picsSent[qid]; warn(e); });
   }
+  function sendPic(r, n) {
+    var rd = roundOf(r);
+    return sendQPics(rd && rd.questions[n - 1], "r" + r + "q" + n);
+  }
+  function questionById(qid) {
+    if (qid === "practice") return practiceQuestion("pin");
+    var m = /^r(\d+)q(\d+)$/.exec(qid || ""), rd = m && roundOf(+m[1]);
+    return rd ? rd.questions[+m[2] - 1] : null;
+  }
   // The picture ids a phone needs before a question can be shown (only pictures sent through Firebase).
   function picIdsFor(qid) {
-    var m = /^r(\d+)q(\d+)$/.exec(qid || ""), rd = m && roundOf(+m[1]), q = rd && rd.questions[+m[2] - 1], ids = [];
+    var q = questionById(qid), ids = [];
     var out = q && q.kind === "resize";
     if (q && q.picture && localPic(q.picture, out)) ids.push(qid);
     if (q && q.full && localPic(q.full)) ids.push(qid + "f");
     if (q && out && q.moving && localPic(q.moving, true)) ids.push(qid + "m");
+    if (q && q.item && itemPic(q.item)) ids.push(qid + "i");
     return ids;
   }
   function nextQuestionAfter(r, n) {
@@ -465,13 +562,16 @@
   function prunePics(keep) {
     var upd = {};
     Object.keys(picsSent).forEach(function (qid) {
-      if (keep.indexOf(qid) < 0) { upd["pics/" + qid] = null; upd["pics/" + qid + "f"] = null; upd["pics/" + qid + "m"] = null; delete picsSent[qid]; }
+      if (keep.indexOf(qid) < 0) { upd["pics/" + qid] = null; upd["pics/" + qid + "f"] = null; upd["pics/" + qid + "m"] = null; upd["pics/" + qid + "i"] = null; delete picsSent[qid]; }
     });
     if (Object.keys(upd).length) L.update(WQ.ref(""), upd).catch(warn);
   }
 
-  // ---------- The practices (the donkey for pin rounds, Santa for resize rounds) ----------
+  // ---------- The practices (the donkey for pin rounds, Santa for resize rounds, or the quiz file's own) ----------
+  function ownPractice(type) { return quiz && quiz.practices && quiz.practices[type || "pin"] || null; }
   function practiceQuestion(type) {
+    var own = ownPractice(type);
+    if (own) return Object.assign({}, own, { practice: true });
     var p = WQ.PRACTICES[type || "pin"];
     if (type === "resize") return { kind: "resize", text: p.text, picture: p.picture, moving: p.moving, size: p.size, movingSize: p.movingSize, level: p.level, seconds: p.seconds, note: p.note, practice: true };
     return { kind: "pin", text: p.text, picture: p.picture, target: p.target, level: p.level, marker: p.marker, seconds: p.seconds, practice: true };
@@ -499,6 +599,19 @@
   function startPractice() {
     var s = game.state, rd = roundOf(s.round), type = rd.type, p = practiceQuestion(type);
     var question;
+    if (type === "pin" && ownPractice("pin")) {
+      // The quiz file's own practice: just like a pin question (study, Ready? and an item marker if it has them).
+      question = pinQuestion(p, "practice");
+      var study = !!question.full;
+      return sendQPics(p, "practice").then(function () {
+        return L.set(WQ.ref("state"), {
+          phase: study ? "preview" : "question", studyRound: study ? 1 : null,
+          round: s.round, roundTopic: rd.topic, mode: "first", type: type, totalRounds: quiz.rounds.length,
+          practice: true, practiceType: type, practiceOwn: true, qNum: 0, qCount: rd.questions.length, qid: "practice",
+          question: question, seconds: p.seconds, startAt: L.serverTimestamp(), lockedCount: 0, teamCount: activeTeams().length
+        });
+      });
+    }
     if (type === "resize") {
       var bf = WQ.builtinPic(p.picture), bm = WQ.builtinPic(p.moving);
       question = { kind: "resize", text: p.text, fixed: { src: bf.src, w: bf.w, h: bf.h }, moving: { src: bm.src, w: bm.w, h: bm.h }, level: p.level };
@@ -577,10 +690,10 @@
       wrap.appendChild(h("p", { class: "muted small", style: { marginTop: "6px" },
         text: "Pictures stay on this computer. Each one is shrunk and sent to phones just before its question." }));
     }
-    var pins = [];
+    var pins = q.practices && q.practices.pin ? [{ rd: null, q: q.practices.pin, n: 0 }] : [];
     q.rounds.forEach(function (rd) { rd.questions.forEach(function (qq, i) { if (qq.kind === "pin") pins.push({ rd: rd, q: qq, n: i + 1 }); }); });
     if (pins.length) {
-      wrap.appendChild(h("p", { class: "small", style: { marginTop: "10px", fontWeight: "600" }, text: "Pin questions: the gold spot is the answer. Check each one looks right." }));
+      wrap.appendChild(h("p", { class: "small", style: { marginTop: "10px", fontWeight: "600" }, text: "Pin questions: the gold spot is the answer (or the thing to put back, sitting where it goes). Check each one looks right." }));
       var grid = h("div", { class: "pic-check" });
       var boards = [];
       pins.forEach(function (x) {
@@ -588,12 +701,13 @@
         var pic = d ? { data: d.data, w: d.w, h: d.h } : b ? b : null;
         var fig = h("figure");
         if (pic) {
-          var board = WQ.pinBoard({ pic: pic, marker: x.q.marker, maxH: function () { return 170; } });
+          var board = WQ.pinBoard({ pic: pic, marker: markerFor(x.q), maxH: function () { return 170; } });
           board.setReveal({ target: x.q.target, dots: [], level: x.q.level, markerAtTarget: true });
           fig.appendChild(board.el);
           boards.push(board);
         } else fig.appendChild(h("div", { class: "pin-loading", style: { position: "static", height: "120px", background: "#eef0f5", borderRadius: "10px" }, text: "Missing picture" }));
-        fig.appendChild(h("figcaption", { title: x.q.text, text: "R" + x.rd.num + " Q" + x.n + " · " + (WQ.PIN_LEVELS[x.q.level] || {}).label + " · " + x.q.picture + (x.q.full ? " · shows " + x.q.full + " first" : "") }));
+        fig.appendChild(h("figcaption", { title: x.q.text, text: (x.rd ? "R" + x.rd.num + " Q" + x.n : "Practice") + " · " + (WQ.PIN_LEVELS[x.q.level] || {}).label + " · " + x.q.picture +
+          (x.q.full ? " · shows " + x.q.full + " first" : "") + (x.q.item ? " · puts back " + x.q.item : "") }));
         // The full picture must be the same shape, or pins won't line up
         if (x.q.full && pic) {
           var fd = localPic(x.q.full) || WQ.builtinPic(x.q.full);
@@ -934,8 +1048,8 @@
     var rd = roundOf(r), q = rd.questions[n - 1], qid = "r" + r + "q" + n;
     var question, phase = "question";
     if (q.kind === "pin") {
-      question = { kind: "pin", text: q.text, pic: questionPic(q, qid), marker: q.marker || "pin", level: q.level || "medium" };
-      if (q.full) { question.full = questionPic(q, qid, "full"); question.showFor = q.showFor || WQ.SHOW_FOR; phase = "preview"; }
+      question = pinQuestion(q, qid);
+      if (question.full) phase = "preview";
     } else if (q.kind === "year") {
       var range = WQ.yearRange(q.start);
       question = { kind: "year", text: q.text, start: q.start, min: range.min, max: range.max, listen: !!q.listen };
@@ -964,11 +1078,14 @@
   }
 
   function roundIntro(r) {
-    var rd = roundOf(r), practice = needsPractice(r);
+    var rd = roundOf(r), practice = needsPractice(r), own = practice && rd.type === "pin" && !!ownPractice("pin");
     return L.set(WQ.ref("state"), {
       phase: "roundIntro", round: r, roundTopic: rd.topic, mode: rd.mode, type: rd.type || "mc", qCount: rd.questions.length, totalRounds: quiz.rounds.length,
-      practice: practice, practiceType: practice ? rd.type : null
-    }).then(function () { sendPic(r, 1); });
+      practice: practice, practiceType: practice ? rd.type : null, practiceOwn: own || null
+    }).then(function () {
+      // Send the first pictures needed: the quiz's own practice, if it has one, otherwise question 1's.
+      if (own) sendQPics(practiceQuestion("pin"), "practice"); else sendPic(r, 1);
+    });
   }
 
   function revealAnswer() {
@@ -1015,7 +1132,8 @@
   // While everyone looks at the answer, quietly send the next question's picture to phones.
   function sendNextPic() {
     var s = game.state;
-    if (!s || s.practice) return;
+    if (!s) return;
+    if (s.practice) return sendPic(s.round, 1);
     var nx = nextQuestionAfter(s.round, s.qNum);
     if (nx) sendPic(nx[0], nx[1]);
   }
@@ -1342,8 +1460,11 @@
       case "roundIntro":
         if (needsPractice(s.round)) {
           var pType = roundOf(s.round).type;
-          return { label: pType === "resize" ? "Start the practice: Santa and the Christmas tree (not scored)" : "Start the practice: pin the tail on the donkey (not scored)", run: startPractice,
-            alt: { label: "Skip the practice", run: function () { setPracticeDone(pType); return L.update(WQ.ref("state"), { practice: false, practiceType: null }); } } };
+          return { label: pType === "resize" ? "Start the practice: Santa and the Christmas tree (not scored)" : ownPractice(pType) ? "Start the practice (not scored)" : "Start the practice: pin the tail on the donkey (not scored)", run: startPractice,
+            alt: { label: "Skip the practice", run: function () {
+              setPracticeDone(pType);
+              return L.update(WQ.ref("state"), { practice: false, practiceType: null, practiceOwn: null }).then(function () { sendPic(s.round, 1); });
+            } } };
         }
         return { label: "Start question 1", run: function () { return startQuestion(s.round, 1); } };
       case "listen": return { label: "Start the question (the song has finished)", run: beginAnswering };
@@ -1564,7 +1685,7 @@
     var d = localPic(q.picture), b = WQ.builtinPic(q.picture);
     var pic = d ? { data: d.data, w: d.w, h: d.h } : b;
     if (!pic) return null;
-    var board = WQ.pinBoard({ pic: pic, marker: q.marker || "pin", maxH: function () { return 300; }, maxW: function () { return 460; } });
+    var board = WQ.pinBoard({ pic: pic, marker: markerFor(q), maxH: function () { return 300; }, maxW: function () { return 460; } });
     if (q.kind === "pin") board.setReveal({ target: q.target, dots: [], level: q.level, markerAtTarget: true });
     hostBoard = { key: key, board: board };
     return board;
@@ -1608,7 +1729,7 @@
     }).length;
     var m = /^r(\d+)q(\d+)$/.exec(lastSentPic);
     return h("p", { class: "small " + (ready === people.length ? "muted" : ""), style: { marginTop: "8px", fontWeight: ready === people.length ? "400" : "700" },
-      text: "Picture for round " + (m ? m[1] + " question " + m[2] : "") + ": ready on " + ready + " of " + people.length + " phones" + (ready === people.length ? " ✓" : "…") });
+      text: (lastSentPic === "practice" ? "Pictures for the practice" : "Picture for round " + (m ? m[1] + " question " + m[2] : "")) + ": ready on " + ready + " of " + people.length + " phones" + (ready === people.length ? " ✓" : "…") });
   }
 
   function renderControl() {
@@ -1635,7 +1756,7 @@
     var where = "";
     if (s.round) {
       where = "Round " + s.round + " of " + total + " · " + (s.roundTopic || "") + " · " + (WQ.MODE_LABEL[s.mode] || "");
-      if (s.practice && ["question", "closed", "reveal"].indexOf(s.phase) >= 0) where += " · Practice";
+      if (s.practice && ["preview", "ready", "question", "closed", "reveal"].indexOf(s.phase) >= 0) where += " · Practice";
       else if (s.qNum && ["preview", "ready", "listen", "question", "closed", "reveal"].indexOf(s.phase) >= 0) where += " · Question " + s.qNum + " of " + s.qCount;
     }
     $("c-where").textContent = where;
@@ -1655,7 +1776,7 @@
       var hb = null, hs = null;
       if (q.kind === "pin") {
         card.appendChild(h("div", { class: "small muted", text: (WQ.PIN_LEVELS[q.level] || WQ.PIN_LEVELS.medium).label + " · " + q.seconds + " seconds · " + q.picture + " · the gold spot is the answer" +
-          (q.full ? " · " + q.full + " shows first for " + (q.showFor || WQ.SHOW_FOR) + " s" : "") }));
+          (q.full ? " · " + q.full + " shows first for " + (q.showFor || WQ.SHOW_FOR) + " s" : "") + (q.item ? " · players put back " + q.item : "") }));
       } else if (q.kind === "year") {
         card.appendChild(h("div", { style: { fontWeight: "800", color: "var(--ok)", fontSize: "1.3rem" }, text: "Answer: " + q.answer }));
         card.appendChild(h("div", { class: "small muted", text: q.seconds + " seconds · the wheel starts at " + q.start +

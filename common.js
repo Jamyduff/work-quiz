@@ -3,7 +3,7 @@
   "use strict";
 
   var WQ = window.WQ = {};
-  WQ.VERSION = "2.2 · new round types (22 Nov 2026)";
+  WQ.VERSION = "2.3 · put-it-back pictures and quiz practice (5 Dec 2026)";
 
   // ---------- Scoring rules ----------
   WQ.POINTS_MAX = 1000;      // correct answer at the very first moment

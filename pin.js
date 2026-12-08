@@ -32,13 +32,22 @@
   }
   WQ.setBusy = setBusy;   // also used by the year wheel and the resize slider
 
+  // A marker is a built-in name ("pin", "tail"…) or an item picture: { src, size } (size: its width as a % of the
+  // picture's width). Item pictures sit centred on the spot, at the same size they were in the picture.
+  function spec(kind) {
+    if (kind && typeof kind === "object") return { ax: 0.5, ay: 0.5, size: kind.size || 10, img: kind.src || null, item: true };
+    return MARKERS[kind] || MARKERS.pin;
+  }
+  function specKey(kind) { return kind && typeof kind === "object" ? "item:" + (kind.size || "") + ":" + (kind.src ? kind.src.length + kind.src.slice(-40) : "") : String(kind || "pin"); }
+  WQ.markerSpecKey = specKey;
   function markerEl(kind, cls, label) {
-    var m = MARKERS[kind] || MARKERS.pin;
-    var el = h("div", { class: "pin-marker " + (cls || "") });
+    var m = spec(kind);
+    var el = h("div", { class: "pin-marker " + (m.item ? "item " : "") + (cls || "") });
     el.style.width = m.size + "%";
     el.style.transform = "translate(" + (-m.ax * 100) + "%," + (-m.ay * 100) + "%)";
     var art = h("div", { class: "pin-art" });
-    art.innerHTML = m.svg;
+    if (m.item) art.appendChild(m.img ? h("img", { src: m.img, alt: "", draggable: "false" }) : h("div", { class: "item-wait" }));
+    else art.innerHTML = m.svg;
     el.appendChild(art);
     if (label) el.appendChild(h("span", { class: "pin-label", text: label }));
     // Position of the anchor inside the marker box, for the grab handle and the label
@@ -60,7 +69,7 @@
     var inner = h("div", { class: "pin-inner" }, [img, layer, loading]);
     var scroller = h("div", { class: "pin-scroll" }, [inner]);
     var el = h("div", { class: "pin-board" + (interactive ? " interactive" : "") }, [scroller]);
-    var own = null, team = null, extra = [], revealEls = null, revealStart = 0;
+    var own = null, team = null, extra = [], revealEls = null, revealStart = 0, targetEl = null, markerKey = specKey(o.marker);
     var zoomLabel = null;
 
     img.addEventListener("load", function () { loading.hidden = true; });
@@ -216,6 +225,7 @@
       layer.appendChild(ring);
       revealEls.push(ring);
       var star = r.markerAtTarget && o.marker && o.marker !== "pin" ? markerEl(o.marker, "target-art pin-pop") : h("div", { class: "pin-target pin-pop" });
+      targetEl = star;
       place(star, r.target);
       star.dataset.delay = ring.dataset.delay;
       layer.appendChild(star);
@@ -245,9 +255,25 @@
       });
     }
 
+    // Swap the marker, e.g. once an item picture has arrived on this phone.
+    function setMarker(m) {
+      var k = specKey(m);
+      if (k === markerKey) return;
+      markerKey = k; o.marker = m;
+      if (own) { own.remove(); own = null; drawOwn(); }
+      if (targetEl && targetEl.classList.contains("target-art")) {
+        var t = markerEl(m, "target-art");
+        t.style.left = targetEl.style.left; t.style.top = targetEl.style.top;
+        targetEl.replaceWith(t);
+        if (revealEls) revealEls[revealEls.indexOf(targetEl)] = t;
+        targetEl = t;
+      }
+    }
+
     return {
       el: el,
       refresh: refresh,
+      setMarker: setMarker,
       setSrc: setSrc,
       setPin: function (p) { pin = p ? { x: p.x, y: p.y } : null; drawOwn(); },
       getPin: function () { return pin; },

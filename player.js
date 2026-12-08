@@ -136,7 +136,7 @@
       im.onerror = function () { delete picLoading[id]; };
       im.src = p.data;
     });
-    Object.keys(picCache).forEach(function (id) { if (!v[id] && !(g.state && (g.state.qid === id || g.state.qid + "f" === id || g.state.qid + "m" === id))) delete picCache[id]; });
+    Object.keys(picCache).forEach(function (id) { if (!v[id] && !(g.state && (g.state.qid === id || g.state.qid + "f" === id || g.state.qid + "m" === id || g.state.qid + "i" === id))) delete picCache[id]; });
   }
   // Tells the quiz master's screen which pictures this phone has ready.
   var lastReported = null;
@@ -151,6 +151,13 @@
     if (pic.src) return { src: pic.src, w: pic.w, h: pic.h };
     var c = picCache[pic.id];
     return { data: c ? c.data : null, w: pic.w, h: pic.h };
+  }
+  // The marker to drag: a built-in one ("pin", "tail"…) or, for put-it-back questions, a picture of the thing.
+  function isItem(q) { return !!(q && q.marker === "item" && q.item); }
+  function markerSpec(q) {
+    if (!isItem(q)) return (q && q.marker) || "pin";
+    var src = picSource(q.item);
+    return { src: src && (src.data || src.src), size: q.item.size };
   }
 
   function showRemoved() {
@@ -321,7 +328,7 @@
       h("div", { class: "big-number", style: { margin: "8px 0" }, text: s.roundTopic }),
       h("span", { class: "pill", text: WQ.typePill(s) }),
       h("p", { style: { marginTop: "14px" }, text: modeHelp(s.mode, s.type) }),
-      s.practice ? h("p", { class: "status", text: WQ.PRACTICE_INTRO[s.practiceType || "pin"] || WQ.PRACTICE_INTRO.pin }) : null,
+      s.practice ? h("p", { class: "status", text: s.practiceOwn ? "First, a practice that doesn't count." : WQ.PRACTICE_INTRO[s.practiceType || "pin"] || WQ.PRACTICE_INTRO.pin }) : null,
       h("p", { class: "muted small", text: s.qCount + (s.qCount === 1 ? " question" : " questions") }),
       roundFlag(s.round)
     ]));
@@ -334,7 +341,7 @@
     if (boardCache.key === s.qid && boardCache.board) return boardCache.board;
     var isPin = q.kind === "pin";
     var board = WQ.pinBoard({
-      pic: picSource(q.pic), marker: q.marker || "pin", interactive: isPin, zoom: true,
+      pic: picSource(q.pic), marker: markerSpec(q), interactive: isPin, zoom: true,
       maxH: function () { return window.innerHeight * (isPin ? 0.56 : 0.34); },
       onChange: function (p) { pinDraft = { qid: s.qid, pin: p }; render(); }
     });
@@ -363,7 +370,7 @@
       ptimer.bar.classList.add("look");
       ptimer.stop = typeof s.startAt === "number" ? WQ.countdown(s.startAt, q.showFor || WQ.SHOW_FOR, ptimer.bar.update) : null;
     }
-    body.appendChild(h("div", { class: "look-banner", text: again ? "👀 Here it is again. Study it carefully!" : "👀 Study the picture! Something is about to disappear." }));
+    body.appendChild(h("div", { class: "look-banner", text: again ? "👀 Here it is again. Study it carefully!" : isItem(q) ? "👀 Study the picture! Some things are about to disappear." : "👀 Study the picture! Something is about to disappear." }));
     body.appendChild(ptimer.bar);
     if (fullCache.key !== s.qid) {
       fullCache = { key: s.qid, board: WQ.pinBoard({ pic: picSource(q.full), maxH: function () { return window.innerHeight * 0.56; } }) };
@@ -386,7 +393,7 @@
     var mine = myVote[s.qid + ":" + s.studyRound];
     var card = h("div", { class: "card center ready-card" }, [
       h("div", { class: "big-number", text: "Ready?" }),
-      h("p", { class: "muted", text: "The picture is gone. Are you ready to pin where the missing thing was?" })
+      h("p", { class: "muted", text: isItem(s.question) ? "The picture is gone. Are you ready to put a missing thing back where it was?" : "The picture is gone. Are you ready to pin where the missing thing was?" })
     ]);
     if (me.team) {
       card.appendChild(h("div", { class: "ready-btns" }, [
@@ -423,13 +430,15 @@
       }
       body.appendChild(timer.bar);
     }
+    if (isItem(q) && (live || s.phase === "closed")) body.appendChild(placeThis(q));
     var board = boardFor(s), src = picSource(reveal && q.full ? q.full : q.pic);
     if (src) board.setSrc(src.data || src.src);
+    board.setMarker(markerSpec(q));
     if (mine) { board.setPin(mine); board.setLocked(true); }
     else { board.setLocked(false); board.setPin(pinDraft.qid === s.qid ? pinDraft.pin : null); }
     board.setInteractive(live && !!me.team && !mine);
     var others = [];
-    if (first && first.uid !== WQ.uid) others.push({ x: first.x, y: first.y, label: "Team: " + firstName(first.uid), marker: q.marker });
+    if (first && first.uid !== WQ.uid) others.push({ x: first.x, y: first.y, label: "Team: " + firstName(first.uid), marker: markerSpec(q) });
     board.setOthers(others);
     if (reveal && s.correctPin) board.setReveal({ target: s.correctPin, dots: WQ.arr(s.dots), level: q.level, markerAtTarget: !q.full });
     body.appendChild(board.el);
@@ -439,8 +448,8 @@
     if (live && me.team && !mine) {
       body.appendChild(h("div", { class: "pin-actions" }, [
         h("button", { class: "btn btn-primary btn-big btn-block", type: "button", disabled: !draft, onclick: function () { lockInPin(s); } },
-          [draft ? "Lock in" : "Tap the picture to place your pin"]),
-        h("p", { class: "pin-help", text: draft ? "Drag your pin to adjust it, or tap somewhere else. Use + to zoom in." : "Use + to zoom in for a closer look." })
+          [draft ? "Lock in" : isItem(q) ? "Tap the picture where it goes" : "Tap the picture to place your pin"]),
+        h("p", { class: "pin-help", text: draft ? (isItem(q) ? "Drag it to adjust, or tap somewhere else. Use + to zoom in." : "Drag your pin to adjust it, or tap somewhere else. Use + to zoom in.") : "Use + to zoom in for a closer look." })
       ]));
     }
 
@@ -456,6 +465,15 @@
     } else status = h("div", { class: "status", text: "The first teammate to lock in sets the team's pin, so agree on the spot before anyone locks in!" });
     if (status) body.appendChild(status);
     if (flashMsg) body.appendChild(h("div", { class: "status bad", text: flashMsg }));
+  }
+
+  // Put-it-back questions: the thing to put back, shown above the picture.
+  function placeThis(q) {
+    var src = picSource(q.item), url = src && (src.data || src.src);
+    return h("div", { class: "place-this" }, [
+      h("span", null, ["Put this back:", h("br"), h("span", { class: "muted", text: "Tap where it was" })]),
+      url ? h("img", { src: url, alt: "The thing to put back" }) : h("span", { class: "muted", text: "Loading…" })
+    ]);
   }
 
   function lockInPin(s) {
@@ -481,7 +499,9 @@
         var acc = WQ.pinAccuracy(WQ.pinDistance(mine, s.correctPin, pic.w / pic.h), s.question.level);
         txt = acc >= 1 ? "🎯 Bullseye! Spot on." : acc > 0 ? "Your pin was " + WQ.pct(acc) + " accurate." : "Too far away this time.";
       }
-      wrap.appendChild(h("div", { class: "status" }, [h("strong", { text: txt }), " That was just practice. The glowing tail shows where it goes, and the dots are everyone's pins. The real questions are next!"]));
+      wrap.appendChild(h("div", { class: "status" }, [h("strong", { text: txt }), s.practiceOwn
+        ? " That was just practice. The gold ring shows where it was, and the dots are everyone's answers. The real questions are next!"
+        : " That was just practice. The glowing tail shows where it goes, and the dots are everyone's pins. The real questions are next!"]));
       return wrap;
     }
     var mineRes = g.pscores && g.pscores.q && g.pscores.q[s.qid];

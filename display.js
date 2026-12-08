@@ -45,7 +45,7 @@
         im.onerror = function () { delete picLoading[id]; };
         im.src = p.data;
       });
-      Object.keys(picCache).forEach(function (id) { if (!v[id] && !(g.state && (g.state.qid === id || g.state.qid + "f" === id || g.state.qid + "m" === id))) delete picCache[id]; });
+      Object.keys(picCache).forEach(function (id) { if (!v[id] && !(g.state && (g.state.qid === id || g.state.qid + "f" === id || g.state.qid + "m" === id || g.state.qid + "i" === id))) delete picCache[id]; });
     });
   }
 
@@ -55,11 +55,22 @@
     var c = picCache[pic.id];
     return { data: c ? c.data : null, w: pic.w, h: pic.h };
   }
+  function isItem(q) { return !!(q && q.marker === "item" && q.item); }
+  function markerSpec(q) {
+    if (!isItem(q)) return (q && q.marker) || "pin";
+    var src = picSource(q.item);
+    return { src: src && (src.data || src.src), size: q.item.size };
+  }
+  // Put-it-back questions: the thing to put back.
+  function placeThis(q) {
+    var isrc = picSource(q.item), iurl = isrc && (isrc.data || isrc.src);
+    return h("div", { class: "place-this" }, [h("span", null, ["Put this back", h("br"), h("span", { class: "muted", text: "on your phone" })]), iurl ? h("img", { src: iurl, alt: "" }) : null]);
+  }
   function boardFor(s) {
     var q = s.question || {};
     if (boardCache.key === s.qid && boardCache.board) return boardCache.board;
     var isPin = q.kind === "pin";
-    var board = WQ.pinBoard({ pic: picSource(q.pic), marker: q.marker || "pin",
+    var board = WQ.pinBoard({ pic: picSource(q.pic), marker: markerSpec(q),
       maxH: function () { return window.innerHeight * (isPin ? 0.74 : 0.3); },
       maxW: function () { return window.innerWidth * (isPin ? 0.58 : 0.8); } });
     boardCache = { key: s.qid, board: board };
@@ -154,7 +165,7 @@
       h("h1", { style: { fontSize: "4em" }, text: s.roundTopic }),
       h("p", null, [h("span", { class: "pill", style: { fontSize: "1em" }, text: WQ.FIRST_ONLY[s.type] ? WQ.typePill(s) + " · " + WQ.MODE_LABEL.first : WQ.MODE_LABEL[s.mode] })]),
       h("p", { class: "muted", style: { maxWidth: "40em", margin: "2vh auto 0" }, text: help }),
-      s.practice ? h("p", { class: "gold-text", style: { fontSize: "1.2em", marginTop: "2vh" }, text: PRACTICE_LINE[s.practiceType || "pin"] || PRACTICE_LINE.pin }) : null
+      s.practice ? h("p", { class: "gold-text", style: { fontSize: "1.2em", marginTop: "2vh" }, text: s.practiceOwn ? "First, a practice. It doesn't count!" : PRACTICE_LINE[s.practiceType || "pin"] || PRACTICE_LINE.pin }) : null
     ]));
   }
 
@@ -173,7 +184,7 @@
   function drawReady(main, s) {
     var yes = s.readyYes || 0, no = s.readyNo || 0, of = s.readyOf || 0, waiting = Math.max(0, of - yes - no);
     main.appendChild(h("div", { class: "center" }, [
-      h("div", { class: "muted", text: s.roundTopic + " · Question " + s.qNum + " of " + s.qCount }),
+      h("div", { class: "muted", text: s.roundTopic + " · " + (s.practice ? "Practice (doesn't count)" : "Question " + s.qNum + " of " + s.qCount) }),
       h("h1", { style: { fontSize: "5em", margin: ".2em 0" }, text: "Ready?" }),
       h("h2", { text: "Answer Yes or No on your phone" }),
       h("div", { class: "ready-tally" }, [
@@ -202,16 +213,18 @@
         ptimer.bar.classList.add("look");
         ptimer.stop = typeof s.startAt === "number" ? WQ.countdown(s.startAt, q.showFor || WQ.SHOW_FOR, ptimer.bar.update) : null;
       }
-      left.appendChild(h("div", { class: "look-banner", text: s.studyRound > 1 ? "👀 Here it is again. Study it carefully!" : "👀 Study the picture! Something is about to disappear…" }));
+      left.appendChild(h("div", { class: "look-banner", text: s.studyRound > 1 ? "👀 Here it is again. Study it carefully!" : isItem(q) ? "👀 Study the picture! Some things are about to disappear…" : "👀 Study the picture! Something is about to disappear…" }));
       left.appendChild(ptimer.bar);
     } else if (live) {
       left.appendChild(questionTimer(s));
+      if (isItem(q)) left.appendChild(placeThis(q));
       left.appendChild(h("div", { class: "locked", text: "Teams locked in: " + (s.lockedCount || 0) + " of " + (s.teamCount || 0) }));
-      left.appendChild(h("p", { class: "muted", style: { marginTop: "2vh" }, text: "Place your pin on your phone, then press Lock in." }));
-
+      if (!isItem(q)) left.appendChild(h("p", { class: "muted", style: { marginTop: "2vh" }, text: "Place your pin on your phone, then press Lock in." }));
     } else if (s.phase === "closed") {
+      if (isItem(q)) left.appendChild(placeThis(q));
       left.appendChild(h("div", { class: "locked", text: "Time's up!" }));
-    } else if (reveal) {
+    }
+    if (reveal) {
       var dots = WQ.arr(s.dots), bulls = s.bulls || 0;
       left.appendChild(h("div", { class: "pin-stats", text: dots.length + (dots.length === 1 ? " pin" : " pins") + (bulls ? " · 🎯 " + bulls + (bulls === 1 ? " bullseye" : " bullseyes") : "") }));
       left.appendChild(h("p", { class: "muted", text: "The gold ring is the right spot. Check your phone for your points." }));
@@ -228,6 +241,7 @@
       board = boardFor(s);
       var src = picSource(reveal && q.full ? q.full : q.pic);
       if (src) board.setSrc(src.data || src.src);
+      board.setMarker(markerSpec(q));
       if (reveal && s.correctPin) board.setReveal({ target: s.correctPin, dots: WQ.arr(s.dots), level: q.level, markerAtTarget: !q.full });
     }
     main.appendChild(h("div", { class: "pin-layout" }, [left, h("div", null, [board.el])]));

@@ -477,3 +477,15 @@ body.display .rsx { margin-top: 2vh; }
 body.display .stat-line { font-size: 1.3em; font-weight: 800; margin-top: 1.5vh; }
 body.display.festive .stat-line { color: #f3dca2; }
 body.display .listen-big { font-size: 7em; line-height: 1; }
+/* Item markers: a small picture of the missing thing, dragged back where it was */
+.pin-marker .pin-art img { display: block; width: 100%; height: auto; pointer-events: none; -webkit-user-drag: none; }
+.pin-marker.item.own { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 3px 5px rgba(0,0,0,.55)); }
+.pin-marker.item.other { opacity: .78; }
+.item-wait { width: 100%; aspect-ratio: 1; border-radius: 50%; border: 3px dashed var(--gold); background: rgba(227,164,0,.15); }
+.place-this { display: flex; align-items: center; gap: 12px; margin-top: 10px; background: #1c2029; color: #fff; border-radius: 12px; padding: 8px 14px; font-weight: 800; }
+.place-this img { height: 64px; width: auto; display: block; }
+.place-this .muted { color: #c9cfdc; font-weight: 600; font-size: .85rem; }
+body.display .place-this { font-size: 1.4em; padding: .5em .9em; margin-top: 2.5vh; background: rgba(0,0,0,.35); border-radius: 16px; gap: .8em; }
+body.display .place-this img { height: 13vh; }
+body.display .place-this { margin: 2vh 0; }
+body.display .place-this .muted { font-size: .7em; }
